@@ -2,12 +2,53 @@
 
 use App\Models\User;
 use Illuminate\Support\Facades\RateLimiter;
-use Laravel\Fortify\Features;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('login screen can be rendered', function () {
     $response = $this->get(route('login'));
 
     $response->assertOk();
+});
+
+test('guests can open the dedicated admin sign-in screen', function () {
+    $this->withoutVite();
+
+    $response = $this->get('/admin-login');
+
+    $response->assertOk()->assertInertia(fn (Assert $page) => $page->component('admin/pages/auth/login'));
+});
+
+test('guests can open the reader account preview', function () {
+    $this->withoutVite();
+
+    $this->get('/login')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('frontend/pages/auth/login'));
+});
+
+test('reader account preview accepts no login submissions', function () {
+    $this->post('/login')->assertMethodNotAllowed();
+    $this->assertGuest();
+});
+
+test('signed-in users bypass the admin sign-in screen', function () {
+    $user = User::factory()->create();
+
+    $response = $this->actingAs($user)->get(route('login'));
+
+    $response->assertRedirect(route('admin.dashboard'));
+});
+
+test('failed sign-in returns to the admin form with the email error', function () {
+    $user = User::factory()->create();
+
+    $response = $this->from(route('login'))->post('/admin-login', [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+    ]);
+
+    $response->assertRedirect(route('login'))->assertSessionHasErrors('email');
+    $this->assertGuest();
 });
 
 test('users can authenticate using the login screen', function () {
@@ -19,26 +60,28 @@ test('users can authenticate using the login screen', function () {
     ]);
 
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertRedirect(route('admin.dashboard'));
 });
 
-test('users with two factor enabled are redirected to two factor challenge', function () {
-    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
-
-    Features::twoFactorAuthentication([
-        'confirm' => true,
-        'confirmPassword' => true,
-    ]);
-
+test('accounts enrolled in two factor cannot fall back to password only', function () {
     $user = User::factory()->withTwoFactor()->create();
 
-    $response = $this->post(route('login'), [
+    $this->from(route('login'))->post(route('login.store'), [
         'email' => $user->email,
         'password' => 'password',
-    ]);
+    ])->assertRedirect(route('login'))->assertSessionHasErrors('email');
 
-    $response->assertRedirect(route('two-factor.login'));
-    $response->assertSessionHas('login.id', $user->id);
+    $this->assertGuest();
+});
+
+test('unverified accounts cannot sign in through the admin form', function () {
+    $user = User::factory()->unverified()->create();
+
+    $this->from(route('login'))->post(route('login.store'), [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('login'))->assertSessionHasErrors('email');
+
     $this->assertGuest();
 });
 
@@ -75,3 +118,23 @@ test('users are rate limited', function () {
 
     $response->assertTooManyRequests();
 });
+
+test('starter auth and personal settings endpoints are retired', function (string $method, string $path) {
+    $this->call($method, $path)->assertNotFound();
+})->with([
+    'old logout' => ['POST', '/logout'],
+    'registration form' => ['GET', '/register'],
+    'registration submission' => ['POST', '/register'],
+    'password recovery' => ['GET', '/forgot-password'],
+    'password recovery request' => ['POST', '/forgot-password'],
+    'password reset' => ['POST', '/reset-password'],
+    'email verification screen' => ['GET', '/email/verify'],
+    'verification notification' => ['POST', '/email/verification-notification'],
+    'password confirmation' => ['POST', '/user/confirm-password'],
+    'two-factor challenge' => ['GET', '/two-factor-challenge'],
+    'passkey login' => ['POST', '/passkeys/login'],
+    'profile page' => ['GET', '/settings/profile'],
+    'profile update' => ['PATCH', '/settings/profile'],
+    'security page' => ['GET', '/settings/security'],
+    'appearance page' => ['GET', '/settings/appearance'],
+]);

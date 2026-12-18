@@ -7,6 +7,57 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme inline {
+    --color-journal-paper: var(--journal-paper);
+    --color-journal-panel: var(--journal-panel);
+    --color-journal-ink: var(--journal-ink);
+    --color-journal-muted: var(--journal-muted);
+    --color-journal-line: var(--journal-line);
+    --color-journal-accent: var(--journal-accent);
+    --color-journal-tint: var(--journal-tint);
+    --color-admin-sidebar-selected: var(--admin-sidebar-selected);
+    --color-admin-sidebar-selected-foreground: var(
+        --admin-sidebar-selected-foreground
+    );
+    --font-editorial: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+}
+
+.journal,
+.journal-menu {
+    font-family: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+}
+
+.journal {
+    --journal-header-height: 4.25rem;
+    --journal-paper: #f7f6f1;
+    --journal-panel: #fffdfa;
+    --journal-ink: #171923;
+    --journal-muted: #555762;
+    --journal-line: #d9d8d1;
+    --journal-accent: #995021;
+    --journal-tint: #f3e6d8;
+}
+
+.dark .journal {
+    --journal-paper: #161513;
+    --journal-panel: #211f1c;
+    --journal-ink: #f4f0e8;
+    --journal-muted: #beb6aa;
+    --journal-line: #3f3a33;
+    --journal-accent: #f4b07a;
+    --journal-tint: #35271e;
+}
+
+.journal:lang(bn),
+.journal-menu:lang(bn) {
+    font-family: 'Noto Sans Bengali', 'Nirmala UI', system-ui, sans-serif;
+}
+
+.journal:lang(bn) .font-editorial {
+    font-family: inherit;
+    letter-spacing: normal;
+}
+
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
@@ -130,6 +181,91 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(0.269 0 0);
     --sidebar-ring: oklch(0.439 0 0);
+}
+
+:root:has(.admin-workspace) {
+    --background: #f3f6f4;
+    --foreground: #142622;
+    --card: #ffffff;
+    --card-foreground: #142622;
+    --popover: #ffffff;
+    --popover-foreground: #142622;
+    --primary: #0d6b5c;
+    --primary-foreground: #ffffff;
+    --secondary: #e9f1ed;
+    --secondary-foreground: #1c4037;
+    --muted: #edf2ef;
+    --muted-foreground: #526661;
+    --accent: #e5f1eb;
+    --accent-foreground: #17453a;
+    --border: #dbe5df;
+    --input: #cbdad2;
+    --ring: #348b78;
+    --sidebar: #f9fbfa;
+    --sidebar-foreground: #3c544c;
+    --sidebar-primary: #0d6b5c;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #edf4f0;
+    --sidebar-accent-foreground: #17453a;
+    --sidebar-border: #dbe5df;
+    --sidebar-ring: #348b78;
+    --admin-sidebar-selected: #dceee5;
+    --admin-sidebar-selected-foreground: #155044;
+}
+
+:root.dark:has(.admin-workspace) {
+    --background: #10191e;
+    --foreground: #ecf3f0;
+    --card: #17242b;
+    --card-foreground: #ecf3f0;
+    --popover: #1b2a32;
+    --popover-foreground: #ecf3f0;
+    --primary: #83dfc7;
+    --primary-foreground: #132f27;
+    --secondary: #25383d;
+    --secondary-foreground: #d9ebe5;
+    --muted: #223238;
+    --muted-foreground: #a7bab9;
+    --accent: #243c3b;
+    --accent-foreground: #d4f1e6;
+    --border: #2e4247;
+    --input: #3a5157;
+    --ring: #70c7b1;
+    --sidebar: #101c22;
+    --sidebar-foreground: #c7d6d8;
+    --sidebar-primary: #87dec8;
+    --sidebar-primary-foreground: #163b32;
+    --sidebar-accent: #20363d;
+    --sidebar-accent-foreground: #edf7f5;
+    --sidebar-border: #2d454b;
+    --sidebar-ring: #87dec8;
+    --admin-sidebar-selected: #23413f;
+    --admin-sidebar-selected-foreground: #abf2dc;
+}
+
+@layer components {
+    .admin-panel {
+        @apply min-w-0 rounded-xl border bg-card text-card-foreground;
+        box-shadow:
+            0 1px 2px rgb(13 37 30 / 5%),
+            0 9px 24px -20px rgb(13 37 30 / 22%);
+    }
+
+    .admin-table thead {
+        @apply border-b bg-muted/60 text-xs font-semibold text-muted-foreground;
+    }
+
+    .admin-table tbody tr {
+        @apply transition-colors hover:bg-muted/40;
+    }
+
+    .admin-sidebar-item {
+        @apply text-sidebar-foreground;
+    }
+
+    .admin-sidebar-item > svg {
+        @apply text-inherit;
+    }
 }
 
 @layer base {

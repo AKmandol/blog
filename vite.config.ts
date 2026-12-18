@@ -3,7 +3,7 @@ import { wayfinder } from '@laravel/vite-plugin-wayfinder';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
-import { bunny } from 'laravel-vite-plugin/fonts';
+import { bunny, google } from 'laravel-vite-plugin/fonts';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
 export default defineConfig({
@@ -14,6 +14,22 @@ export default defineConfig({
             fonts: [
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
+                }),
+                google('Source Sans 3', {
+                    weights: ['400..700'],
+                    preload: false,
+                    optimizedFallbacks: false,
+                }),
+                google('Source Serif 4', {
+                    weights: [700],
+                    preload: false,
+                    optimizedFallbacks: false,
+                }),
+                google('Noto Sans Bengali', {
+                    weights: ['400..700'],
+                    subsets: ['bengali'],
+                    preload: false,
+                    optimizedFallbacks: false,
                 }),
             ],
         }),
@@ -43,7 +59,7 @@ export default defineConfig({
             'bootstrap/ssr/**',
             'tailwind.config.js',
             'resources/js/actions/**',
-            'resources/js/components/ui/*',
+            'resources/js/shared/components/ui/*',
             'resources/js/routes/**',
             'resources/js/wayfinder/**',
         ],
@@ -62,7 +78,7 @@ export default defineConfig({
         ignorePatterns: [
             '.github/**',
             'composer.json',
-            'resources/js/components/ui/*',
+            'resources/js/shared/components/ui/*',
             'resources/views/mail/*',
         ],
         sortTailwindcss: {
