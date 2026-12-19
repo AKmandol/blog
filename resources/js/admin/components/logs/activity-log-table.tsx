@@ -7,10 +7,13 @@ import {
     Search,
     SlidersHorizontal,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AdminTableSkeletonRows } from '@/admin/components/ui/admin-loading';
+import { AdminTableLoadingContext } from '@/admin/hooks/use-admin-navigation';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
+import { downloadCsv } from '@/shared/lib/csv';
 import { cn } from '@/shared/lib/utils';
 
 export type LogColumn<Row> = {
@@ -34,6 +37,7 @@ type Props<Row> = {
     searchableValues: (row: Row) => string[];
     filters: LogFilter<Row>[];
     columns: LogColumn<Row>[];
+    csv: { filename: string; headers: string[]; cells: (row: Row) => string[] };
 };
 
 const selectClass =
@@ -49,6 +53,7 @@ export default function ActivityLogTable<
     searchableValues,
     filters,
     columns,
+    csv,
 }: Props<Row>) {
     const [search, setSearch] = useState('');
     const [filterValues, setFilterValues] = useState<Record<string, string>>(
@@ -57,6 +62,7 @@ export default function ActivityLogTable<
     const [pageSize, setPageSize] = useState(5);
     const [page, setPage] = useState(1);
     const [newestFirst, setNewestFirst] = useState(true);
+    const loading = useContext(AdminTableLoadingContext);
     const query = search.trim().toLowerCase();
     const matches = entries.filter(
         (entry) =>
@@ -126,7 +132,14 @@ export default function ActivityLogTable<
                     ))}
                     <Button
                         variant="outline"
-                        disabled
+                        disabled={loading || matches.length === 0}
+                        onClick={() =>
+                            downloadCsv(
+                                csv.filename,
+                                csv.headers,
+                                matches.map(csv.cells),
+                            )
+                        }
                         className="col-span-2 justify-self-start"
                     >
                         <Download /> Download CSV
@@ -143,7 +156,7 @@ export default function ActivityLogTable<
             </div>
 
             <section aria-label={label} className="admin-panel overflow-hidden">
-                {displayRows.length ? (
+                {loading || displayRows.length > 0 ? (
                     <div
                         className="overflow-x-auto"
                         role="region"
@@ -200,36 +213,43 @@ export default function ActivityLogTable<
                                     )}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y">
-                                {displayRows.map((entry) => (
-                                    <tr
-                                        key={entry.id}
-                                        className="hover:bg-muted/30"
-                                    >
-                                        {columns.map((column, index) =>
-                                            index === 0 ? (
-                                                <th
-                                                    key={column.label}
-                                                    scope="row"
-                                                    className="py-3 pr-3 pl-4 text-left font-medium"
-                                                >
-                                                    {column.cell(entry)}
-                                                </th>
-                                            ) : (
-                                                <td
-                                                    key={column.label}
-                                                    className={cn(
-                                                        'px-3 py-3 last:pr-4',
-                                                        column.alignRight &&
-                                                            'text-right',
-                                                    )}
-                                                >
-                                                    {column.cell(entry)}
-                                                </td>
-                                            ),
-                                        )}
-                                    </tr>
-                                ))}
+                            <tbody className="divide-y" aria-busy={loading}>
+                                {loading && (
+                                    <AdminTableSkeletonRows
+                                        columns={columns.length}
+                                        rows={pageSize}
+                                    />
+                                )}
+                                {!loading &&
+                                    displayRows.map((entry) => (
+                                        <tr
+                                            key={entry.id}
+                                            className="hover:bg-muted/30"
+                                        >
+                                            {columns.map((column, index) =>
+                                                index === 0 ? (
+                                                    <th
+                                                        key={column.label}
+                                                        scope="row"
+                                                        className="py-3 pr-3 pl-4 text-left font-medium"
+                                                    >
+                                                        {column.cell(entry)}
+                                                    </th>
+                                                ) : (
+                                                    <td
+                                                        key={column.label}
+                                                        className={cn(
+                                                            'px-3 py-3 last:pr-4',
+                                                            column.alignRight &&
+                                                                'text-right',
+                                                        )}
+                                                    >
+                                                        {column.cell(entry)}
+                                                    </td>
+                                                ),
+                                            )}
+                                        </tr>
+                                    ))}
                             </tbody>
                         </table>
                     </div>

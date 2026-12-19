@@ -97,7 +97,7 @@ function BlogHeader({
         ? home.url(blogRouteOptions(nextLocale, activeTopic, activeTag)) +
           (activeTopic || activeTag ? '#latest' : '')
         : urls[nextLocale];
-    const accountLabel = auth.user ? copy.dashboard : copy.login;
+    const accountLabel = auth.admin ? copy.dashboard : copy.login;
 
     return (
         <header className="sticky top-0 z-30 h-(--journal-header-height) shrink-0 border-b border-journal-line bg-journal-panel shadow-sm">
@@ -140,7 +140,7 @@ function BlogHeader({
                     </a>
                     <ThemeButton />
                     <a
-                        href={auth.user ? dashboard.url() : readerLogin.url()}
+                        href={auth.admin ? dashboard.url() : readerLogin.url()}
                         title={accountLabel}
                         className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg bg-[#1b1d28] px-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#343642] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-journal-accent sm:px-4 dark:bg-[#ffc38d] dark:text-[#211813] dark:hover:bg-[#f6ad6d]"
                     >

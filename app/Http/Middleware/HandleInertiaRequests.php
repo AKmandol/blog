@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Services\AdminAccess;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -35,12 +37,23 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+        $isAdmin = $user instanceof User && $user->canSignInToAdmin();
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user?->only(['id', 'name', 'email', 'email_verified_at', 'created_at', 'updated_at']),
+                'admin' => $isAdmin ? [
+                    'role' => $user->adminRole->name,
+                    'permissions' => array_values(array_filter(
+                        [...array_keys(AdminAccess::permissions()), 'roles.manage'],
+                        fn (string $permission): bool => $user->can($permission),
+                    )),
+                ] : null,
             ],
+            'adminStatus' => fn () => $request->session()->get('admin_status'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

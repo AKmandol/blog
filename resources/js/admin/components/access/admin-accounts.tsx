@@ -1,116 +1,49 @@
+import { useForm } from '@inertiajs/react';
 import {
-    ChevronLeft,
-    ChevronRight,
-    Clock3,
+    Clock,
     Download,
     Eye,
     Pencil,
     Search,
-    ShieldCheck,
     Trash2,
-    UserRoundCheck,
-    UserRoundX,
+    UserCheck,
     Users,
+    UserX,
 } from 'lucide-react';
-import { useState } from 'react';
-import type { MouseEvent } from 'react';
+import { useContext, useState } from 'react';
+import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import AdminMetrics from '@/admin/components/ui/admin-metrics';
-import type { AdminMetric } from '@/admin/components/ui/admin-metrics';
+import { AdminTableSkeletonRows } from '@/admin/components/ui/admin-loading';
+import { AdminTableLoadingContext } from '@/admin/hooks/use-admin-navigation';
+import { PreviewAvatar } from '@/admin/components/users/user-drawer';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import {
     Sheet,
-    SheetClose,
     SheetContent,
     SheetDescription,
     SheetFooter,
     SheetHeader,
     SheetTitle,
 } from '@/shared/components/ui/sheet';
-import { cn } from '@/shared/lib/utils';
-import { userStatuses } from '@/admin/data/preview-users';
-import type { UserStatus } from '@/admin/data/preview-users';
-import {
-    PreviewAvatar,
-    StatusBadge,
-    primaryButton,
-} from '@/admin/components/users/user-drawer';
+import { downloadCsv } from '@/shared/lib/csv';
+import { assign, destroy, store, update } from '@/routes/admin/access';
 
-export const adminRoles = ['Super Admin', 'Admin', 'Manager'] as const;
-export type AdminRole = (typeof adminRoles)[number];
-
-type PreviewAdmin = {
-    id: string;
-    name: string;
-    email: string;
-    role: AdminRole;
-    status: UserStatus;
-    lastLogin: string;
+const statusLabels = {
+    active: 'Active',
+    pending: 'Pending',
+    suspended: 'Suspended',
 };
-
-const adminAccounts: PreviewAdmin[] = [
-    {
-        id: 'ADM-003',
-        name: 'Demo Manager',
-        email: 'manager@example.test',
-        role: 'Manager',
-        status: 'Active',
-        lastLogin: 'Never',
-    },
-    {
-        id: 'ADM-002',
-        name: 'Demo Administrator',
-        email: 'admin@example.test',
-        role: 'Admin',
-        status: 'Active',
-        lastLogin: 'Dec 17, 2026, 5:35 PM',
-    },
-    {
-        id: 'ADM-001',
-        name: 'Demo Super Admin',
-        email: 'owner@example.test',
-        role: 'Super Admin',
-        status: 'Active',
-        lastLogin: 'Dec 18, 2026, 1:52 AM',
-    },
-];
-
-const statusSummary = [
-    {
-        status: 'Active',
-        icon: UserRoundCheck,
-        tone: 'green',
-    },
-    {
-        status: 'Pending',
-        icon: Clock3,
-        tone: 'amber',
-    },
-    {
-        status: 'Suspended',
-        icon: UserRoundX,
-        tone: 'red',
-    },
-] as const;
-
-const accountStats: AdminMetric[] = [
-    {
-        label: 'Total admins',
-        count: adminAccounts.length,
-        icon: Users,
-        tone: 'teal',
-    },
-    ...statusSummary.map(({ status, icon, tone }) => ({
-        label: status,
-        count: adminAccounts.filter((account) => account.status === status)
-            .length,
-        icon,
-        tone,
-    })),
-];
-
-const tableColumns = [
+type Status = keyof typeof statusLabels;
+const statusColors: Record<Status, string> = {
+    active: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+    pending: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+    suspended: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
+};
+const selectClass =
+    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground';
+const columns = [
     'Name',
     'Email',
     'Role',
@@ -119,178 +52,258 @@ const tableColumns = [
     'Timezone',
     'Actions',
 ];
-const timezone = 'Asia/Dhaka';
-const selectClass =
-    'h-9 rounded-md border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-export type AdminAccountDrawerState =
-    | { mode: 'add' }
-    | { mode: 'view' | 'edit'; account: PreviewAdmin };
-
-type AccountsProps = {
-    onOpenDrawer: (
-        event: MouseEvent<HTMLButtonElement>,
-        drawer: AdminAccountDrawerState,
-    ) => void;
+export type Account = {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+    roleId: number;
+    status: Status;
+    timezone: string;
+    locale: string;
+    phone: string | null;
+    verified: boolean;
+    lastLogin: string | null;
+    canEdit: boolean;
+    canRemove: boolean;
 };
 
-function RoleBadge({ role }: { role: AdminRole }) {
-    return (
-        <span
-            className={cn(
-                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs leading-none font-semibold whitespace-nowrap',
-                role === 'Super Admin'
-                    ? 'bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200'
-                    : 'bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200',
-            )}
-        >
-            {role === 'Super Admin' && <ShieldCheck className="size-3" />}
-            {role}
-        </span>
-    );
+export type RoleOption = { id: number; name: string; assignable: boolean };
+export type Drawer = (
+    | { mode: 'create' | 'assign'; account?: never }
+    | { mode: 'view' | 'edit' | 'remove'; account: Account }
+) & { trigger?: HTMLButtonElement };
+
+function lastLogin(account: Account) {
+    return account.lastLogin
+        ? new Intl.DateTimeFormat('en', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+              timeZone: account.timezone,
+          }).format(new Date(account.lastLogin))
+        : 'Never';
 }
 
-export function AdminAccounts({ onOpenDrawer }: AccountsProps) {
+export function AdminAccounts({
+    accounts,
+    roles,
+    onOpen,
+}: {
+    accounts: Account[];
+    roles: RoleOption[];
+    onOpen: (event: MouseEvent<HTMLButtonElement>, drawer: Drawer) => void;
+}) {
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('');
     const [role, setRole] = useState('');
+    const [page, setPage] = useState(1);
+    const loading = useContext(AdminTableLoadingContext);
     const query = search.trim().toLowerCase();
-    const accounts = adminAccounts.filter(
+    const filtered = accounts.filter(
         (account) =>
+            (!role || String(account.roleId) === role) &&
             (!status || account.status === status) &&
-            (!role || account.role === role) &&
-            [account.name, account.email, account.id].some((value) =>
+            [account.name, account.email, String(account.id)].some((value) =>
                 value.toLowerCase().includes(query),
             ),
     );
-
-    function clearFilters() {
-        setSearch('');
-        setStatus('');
-        setRole('');
-    }
+    const pageSize = 10;
+    const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const currentPage = Math.min(page, pages);
+    const visible = filtered.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize,
+    );
 
     return (
         <div className="space-y-4">
-            <AdminMetrics items={accountStats} />
-
+            <AdminMetrics
+                items={[
+                    {
+                        label: 'Total admins',
+                        count: accounts.length,
+                        icon: Users,
+                        tone: 'teal',
+                    },
+                    {
+                        label: 'Active',
+                        count: accounts.filter(
+                            (account) => account.status === 'active',
+                        ).length,
+                        icon: UserCheck,
+                        tone: 'green',
+                    },
+                    {
+                        label: 'Pending',
+                        count: accounts.filter(
+                            (account) => account.status === 'pending',
+                        ).length,
+                        icon: Clock,
+                        tone: 'amber',
+                    },
+                    {
+                        label: 'Suspended',
+                        count: accounts.filter(
+                            (account) => account.status === 'suspended',
+                        ).length,
+                        icon: UserX,
+                        tone: 'red',
+                    },
+                ]}
+            />
             <section
-                aria-label="Admin accounts"
+                aria-label="Administrator accounts"
                 className="admin-panel overflow-hidden"
             >
-                <div className="grid grid-cols-2 gap-2.5 border-b p-3 sm:p-4 xl:flex xl:items-center">
-                    <label className="relative col-span-2 min-w-0 flex-1">
-                        <span className="sr-only">
-                            Search by name, email, or admin ID
-                        </span>
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <div className="grid grid-cols-2 gap-2.5 border-b p-4 lg:flex">
+                    <label className="relative col-span-2 flex-1">
+                        <span className="sr-only">Search administrators</span>
+                        <Search
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
+                        />
                         <Input
                             type="search"
-                            placeholder="Search name, email, or admin ID"
-                            className="bg-background pl-9"
+                            placeholder="Search name, email, or ID"
                             value={search}
-                            onChange={(event) => setSearch(event.target.value)}
+                            className="pl-9"
+                            onChange={(event) => {
+                                setSearch(event.target.value);
+                                setPage(1);
+                            }}
                         />
                     </label>
                     <select
-                        className={selectClass}
-                        aria-label="Filter administrators by status"
+                        className={selectClass + ' lg:w-auto'}
+                        aria-label="Status filter"
                         value={status}
-                        onChange={(event) => setStatus(event.target.value)}
+                        onChange={(event) => {
+                            setStatus(event.target.value);
+                            setPage(1);
+                        }}
                     >
                         <option value="">All statuses</option>
-                        {userStatuses.map((option) => (
-                            <option key={option}>{option}</option>
+                        {Object.entries(statusLabels).map(([value, text]) => (
+                            <option key={value} value={value}>
+                                {text}
+                            </option>
                         ))}
                     </select>
                     <select
-                        className={selectClass}
-                        aria-label="Filter administrators by role"
+                        className={selectClass + ' lg:w-auto'}
+                        aria-label="Role filter"
                         value={role}
-                        onChange={(event) => setRole(event.target.value)}
+                        onChange={(event) => {
+                            setRole(event.target.value);
+                            setPage(1);
+                        }}
                     >
                         <option value="">All roles</option>
-                        {adminRoles.map((option) => (
-                            <option key={option}>{option}</option>
+                        {roles.map((option) => (
+                            <option key={option.id} value={option.id}>
+                                {option.name}
+                            </option>
                         ))}
                     </select>
                     <Button
                         variant="outline"
-                        disabled
-                        className="col-span-2 justify-self-start"
+                        disabled={loading || filtered.length === 0}
+                        onClick={() =>
+                            downloadCsv(
+                                'administrators.csv',
+                                columns.slice(0, -1),
+                                filtered.map((account) => [
+                                    account.name,
+                                    account.email,
+                                    account.role,
+                                    statusLabels[account.status],
+                                    account.lastLogin ?? '',
+                                    account.timezone,
+                                ]),
+                            )
+                        }
                     >
                         <Download /> Download CSV
                     </Button>
                 </div>
-                {accounts.length > 0 ? (
-                    <div
-                        className="overflow-x-auto"
-                        role="region"
-                        aria-label="Administrator table"
-                        tabIndex={0}
-                    >
-                        <table className="admin-table w-full min-w-[52rem] text-left text-sm">
-                            <thead>
+                <div className="overflow-x-auto">
+                    <table className="admin-table w-full min-w-[52rem] text-left text-sm">
+                        <thead>
+                            <tr>
+                                {columns.map((column) => (
+                                    <th
+                                        key={column}
+                                        scope="col"
+                                        className="px-4 py-3 last:text-right"
+                                    >
+                                        {column}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y" aria-busy={loading}>
+                            {loading && (
+                                <AdminTableSkeletonRows
+                                    columns={columns.length}
+                                />
+                            )}
+                            {!loading && visible.length === 0 && (
                                 <tr>
-                                    {tableColumns.map((column) => (
-                                        <th
-                                            scope="col"
-                                            key={column}
-                                            className="px-3 py-3 whitespace-nowrap first:pl-4 last:pr-4 last:text-right"
-                                        >
-                                            {column}
-                                        </th>
-                                    ))}
+                                    <td
+                                        colSpan={columns.length}
+                                        className="p-8 text-center text-muted-foreground"
+                                    >
+                                        No matching administrators.
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                                {accounts.map((account) => (
+                            )}
+                            {!loading &&
+                                visible.map((account) => (
                                     <tr
                                         key={account.id}
-                                        className="transition-colors hover:bg-muted/35"
+                                        className="hover:bg-muted/35"
                                     >
-                                        <th
-                                            scope="row"
-                                            className="py-3 pr-3 pl-4 font-semibold whitespace-nowrap"
-                                        >
-                                            <div className="flex items-center gap-3">
+                                        <th scope="row" className="px-4 py-3">
+                                            <span className="flex items-center gap-2 whitespace-nowrap">
                                                 <PreviewAvatar
                                                     name={account.name}
-                                                />
+                                                />{' '}
                                                 {account.name}
-                                            </div>
+                                            </span>
                                         </th>
-                                        <td className="px-3 py-3 text-muted-foreground">
+                                        <td className="px-4 py-3">
                                             {account.email}
                                         </td>
-                                        <td className="px-3 py-3">
-                                            <RoleBadge role={account.role} />
+                                        <td className="px-4 py-3 whitespace-nowrap">
+                                            {account.role}
                                         </td>
-                                        <td className="px-3 py-3">
-                                            <StatusBadge
-                                                status={account.status}
-                                            />
-                                        </td>
-                                        <td className="px-3 py-3 whitespace-nowrap">
-                                            {account.lastLogin}
-                                        </td>
-                                        <td className="px-3 py-3">
-                                            <span className="block whitespace-nowrap">
-                                                {timezone}
-                                            </span>
-                                            <span className="text-xs text-muted-foreground">
-                                                EN
+                                        <td className="px-4 py-3">
+                                            <span
+                                                className={
+                                                    'rounded-full px-2.5 py-1 text-xs font-semibold ' +
+                                                    statusColors[account.status]
+                                                }
+                                            >
+                                                {statusLabels[account.status]}
                                             </span>
                                         </td>
-                                        <td className="py-3 pr-4 pl-3">
-                                            <div className="flex justify-end gap-1">
+                                        <td className="px-4 py-3 whitespace-nowrap">
+                                            {lastLogin(account)}
+                                        </td>
+                                        <td className="px-4 py-3 whitespace-nowrap">
+                                            {account.timezone}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            <div className="flex items-center justify-end gap-1">
                                                 <Button
-                                                    variant="ghost"
                                                     size="icon"
-                                                    className="size-8"
-                                                    aria-label={`View ${account.name}`}
+                                                    variant="ghost"
+                                                    aria-label={
+                                                        'View ' + account.name
+                                                    }
                                                     onClick={(event) =>
-                                                        onOpenDrawer(event, {
+                                                        onOpen(event, {
                                                             mode: 'view',
                                                             account,
                                                         })
@@ -298,117 +311,98 @@ export function AdminAccounts({ onOpenDrawer }: AccountsProps) {
                                                 >
                                                     <Eye />
                                                 </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="size-8 text-teal-800 dark:text-teal-300"
-                                                    aria-label={`Edit ${account.name}`}
-                                                    disabled={
-                                                        account.role ===
-                                                        'Super Admin'
-                                                    }
-                                                    onClick={(event) =>
-                                                        onOpenDrawer(event, {
-                                                            mode: 'edit',
-                                                            account,
-                                                        })
-                                                    }
-                                                >
-                                                    <Pencil />
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="size-8 text-rose-700 dark:text-rose-300"
-                                                    aria-label={`Remove ${account.name}`}
-                                                    disabled
-                                                >
-                                                    <Trash2 />
-                                                </Button>
+                                                {account.canEdit && (
+                                                    <Button
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        aria-label={
+                                                            'Edit ' +
+                                                            account.name
+                                                        }
+                                                        onClick={(event) =>
+                                                            onOpen(event, {
+                                                                mode: 'edit',
+                                                                account,
+                                                            })
+                                                        }
+                                                    >
+                                                        <Pencil />
+                                                    </Button>
+                                                )}
+                                                {account.canRemove && (
+                                                    <Button
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        aria-label={
+                                                            'Revoke access for ' +
+                                                            account.name
+                                                        }
+                                                        onClick={(event) =>
+                                                            onOpen(event, {
+                                                                mode: 'remove',
+                                                                account,
+                                                            })
+                                                        }
+                                                    >
+                                                        <Trash2 className="text-destructive" />
+                                                    </Button>
+                                                )}
                                             </div>
                                         </td>
                                     </tr>
                                 ))}
-                            </tbody>
-                        </table>
-                    </div>
-                ) : (
-                    <div className="flex flex-col items-center gap-3 p-9 text-center">
-                        <p className="text-sm font-medium">
-                            No administrators match your filters.
-                        </p>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={clearFilters}
-                        >
-                            Clear filters
-                        </Button>
-                    </div>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 border-t px-3 py-3 text-xs text-muted-foreground sm:px-4">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <label className="flex items-center gap-2">
-                            Rows per page
-                            <select
-                                className={cn(selectClass, 'h-8')}
-                                defaultValue="5"
+                        </tbody>
+                    </table>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t p-4 text-sm">
+                    <p className="text-muted-foreground">
+                        {filtered.length} matching administrators
+                    </p>
+                    {pages > 1 && (
+                        <div className="flex items-center gap-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={currentPage === 1}
+                                onClick={() => setPage(currentPage - 1)}
                             >
-                                {[5, 10, 20].map((count) => (
-                                    <option key={count}>{count}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <span role="status">
-                            {accounts.length}{' '}
-                            {accounts.length === 1
-                                ? 'administrator'
-                                : 'administrators'}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="size-8"
-                            disabled
-                            aria-label="Previous page"
-                        >
-                            <ChevronLeft />
-                        </Button>
-                        <span className="min-w-9 text-center tabular-nums">
-                            {accounts.length ? '1 / 1' : '0 / 0'}
-                        </span>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="size-8"
-                            disabled
-                            aria-label="Next page"
-                        >
-                            <ChevronRight />
-                        </Button>
-                    </div>
+                                Previous
+                            </Button>
+                            <span>
+                                {currentPage} / {pages}
+                            </span>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={currentPage === pages}
+                                onClick={() => setPage(currentPage + 1)}
+                            >
+                                Next
+                            </Button>
+                        </div>
+                    )}
                 </div>
             </section>
         </div>
     );
 }
 
-type DrawerProps = {
-    drawer: AdminAccountDrawerState | null;
-    onClose: () => void;
-    onRestoreFocus: (event: Event) => void;
-};
-
 export function AdminAccountDrawer({
     drawer,
+    roles,
     onClose,
-    onRestoreFocus,
-}: DrawerProps) {
-    const account = drawer && 'account' in drawer ? drawer.account : undefined;
-    const isView = drawer?.mode === 'view';
-    const isEdit = drawer?.mode === 'edit';
+}: {
+    drawer: Drawer | null;
+    roles: RoleOption[];
+    onClose: () => void;
+}) {
+    const titles = {
+        create: 'Add administrator',
+        assign: 'Grant administrator access',
+        edit: 'Edit administrator',
+        view: 'Administrator details',
+        remove: 'Revoke administrator access',
+    };
 
     return (
         <Sheet
@@ -417,193 +411,407 @@ export function AdminAccountDrawer({
                 if (!open) onClose();
             }}
         >
-            <SheetContent
-                side="right"
-                onCloseAutoFocus={onRestoreFocus}
-                className="w-full gap-0 bg-card sm:max-w-lg [&>button]:top-5 [&>button]:right-5 [&>button]:grid [&>button]:size-8 [&>button]:place-items-center [&>button]:rounded-md"
-            >
-                <SheetHeader className="border-b px-5 py-5 pr-16 sm:px-6 sm:pr-16">
-                    <SheetTitle className="text-xl tracking-tight">
-                        {isView
-                            ? 'Administrator details'
-                            : isEdit
-                              ? 'Edit administrator'
-                              : 'Add administrator'}
-                    </SheetTitle>
-                    <SheetDescription>
-                        {isView
-                            ? 'Sample account information.'
-                            : 'Form preview for administrator access.'}
-                    </SheetDescription>
-                </SheetHeader>
-
-                {isView && account ? (
-                    <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
-                        <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-4">
-                            <PreviewAvatar name={account.name} />
-                            <div className="min-w-0 flex-1">
-                                <h3 className="font-semibold wrap-anywhere">
-                                    {account.name}
-                                </h3>
-                                <p className="text-sm text-muted-foreground">
-                                    {account.id}
-                                </p>
-                            </div>
-                            <StatusBadge status={account.status} />
-                        </div>
-                        <dl className="divide-y text-sm">
+            {drawer && (
+                <SheetContent
+                    className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-lg"
+                    onCloseAutoFocus={(event) => {
+                        if (drawer.trigger?.isConnected) {
+                            event.preventDefault();
+                            drawer.trigger.focus();
+                        }
+                    }}
+                >
+                    <SheetHeader className="border-b p-5">
+                        <SheetTitle>{titles[drawer.mode]}</SheetTitle>
+                        <SheetDescription>
+                            {drawer.mode === 'assign'
+                                ? 'Enter the email of an existing verified user. They will sign in with their current password.'
+                                : (drawer.account?.email ??
+                                  'Choose an administrator role and set an initial password.')}
+                        </SheetDescription>
+                    </SheetHeader>
+                    {drawer.mode === 'view' && (
+                        <dl className="space-y-3 p-5 text-sm">
                             {[
-                                ['Email', account.email],
-                                ['Role', account.role],
-                                ['Timezone', timezone],
-                                ['Locale', 'en'],
-                                ['Last sign-in', account.lastLogin],
+                                ['Name', drawer.account.name],
+                                ['Role', drawer.account.role],
+                                ['Status', statusLabels[drawer.account.status]],
+                                [
+                                    'Email verified',
+                                    drawer.account.verified ? 'Yes' : 'No',
+                                ],
+                                ['Phone', drawer.account.phone ?? 'None'],
+                                ['Timezone', drawer.account.timezone],
+                                ['Language', drawer.account.locale],
+                                ['Last sign-in', lastLogin(drawer.account)],
                             ].map(([label, value]) => (
                                 <div
+                                    className="grid grid-cols-2 gap-3 border-b pb-2"
                                     key={label}
-                                    className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3"
                                 >
                                     <dt className="text-muted-foreground">
                                         {label}
                                     </dt>
-                                    <dd className="font-medium wrap-anywhere">
-                                        {value}
-                                    </dd>
+                                    <dd>{value}</dd>
                                 </div>
                             ))}
                         </dl>
-                    </div>
-                ) : (
-                    <div
-                        key={account?.id ?? 'new-admin'}
-                        className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6"
-                    >
-                        {[
-                            {
-                                id: 'admin-name',
-                                label: 'Full name',
-                                placeholder: 'Administrator name',
-                                type: 'text',
-                                value: account?.name,
-                            },
-                            {
-                                id: 'admin-email',
-                                label: 'Email address',
-                                placeholder: 'admin@example.test',
-                                type: 'email',
-                                value: account?.email,
-                            },
-                            {
-                                id: 'admin-phone',
-                                label: 'Phone number',
-                                placeholder: 'Optional',
-                                type: 'tel',
-                            },
-                        ].map(({ id, label, placeholder, type, value }) => (
-                            <div key={id} className="space-y-2">
-                                <Label htmlFor={id}>{label}</Label>
-                                <Input
-                                    id={id}
-                                    type={type}
-                                    placeholder={placeholder}
-                                    defaultValue={value}
-                                    className="bg-background"
-                                />
-                            </div>
-                        ))}
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="space-y-2">
-                                <Label htmlFor="admin-role">Role</Label>
-                                <select
-                                    id="admin-role"
-                                    className={cn(selectClass, 'w-full')}
-                                    defaultValue={account?.role ?? 'Admin'}
-                                >
-                                    {adminRoles.map((option) => (
-                                        <option key={option}>{option}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="admin-status">Status</Label>
-                                <select
-                                    id="admin-status"
-                                    className={cn(selectClass, 'w-full')}
-                                    defaultValue={account?.status ?? 'Active'}
-                                >
-                                    {userStatuses.map((option) => (
-                                        <option key={option}>{option}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="min-w-0 space-y-2">
-                                <Label htmlFor="admin-timezone">Timezone</Label>
-                                <Input
-                                    id="admin-timezone"
-                                    defaultValue={timezone}
-                                    className="bg-background"
-                                />
-                            </div>
-                            <div className="min-w-0 space-y-2">
-                                <Label htmlFor="admin-locale">Locale</Label>
-                                <Input
-                                    id="admin-locale"
-                                    defaultValue="en"
-                                    className="bg-background"
-                                />
-                            </div>
-                        </div>
-
-                        <fieldset className="space-y-3 rounded-lg border bg-muted/25 px-3 pt-1 pb-3 sm:px-4">
-                            <legend className="px-1 text-sm font-semibold">
-                                {isEdit
-                                    ? 'Change password'
-                                    : 'Initial password'}
-                            </legend>
-                            <p className="text-xs text-muted-foreground">
-                                Password fields are disabled in the design
-                                preview.
-                            </p>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="min-w-0 space-y-2">
-                                    <Label htmlFor="admin-password">
-                                        New password
-                                    </Label>
-                                    <Input
-                                        id="admin-password"
-                                        type="password"
-                                        disabled
-                                        className="bg-background"
-                                    />
-                                </div>
-                                <div className="min-w-0 space-y-2">
-                                    <Label htmlFor="admin-password-confirmation">
-                                        Confirm password
-                                    </Label>
-                                    <Input
-                                        id="admin-password-confirmation"
-                                        type="password"
-                                        disabled
-                                        className="bg-background"
-                                    />
-                                </div>
-                            </div>
-                        </fieldset>
-                    </div>
-                )}
-                <SheetFooter className="flex-row justify-end border-t bg-muted/25 px-5 py-4 sm:px-6">
-                    <SheetClose asChild>
-                        <Button variant="outline">
-                            {isView ? 'Close' : 'Cancel'}
-                        </Button>
-                    </SheetClose>
-                    {!isView && (
-                        <Button className={primaryButton} disabled>
-                            {isEdit ? 'Save changes' : 'Add administrator'}
-                        </Button>
                     )}
-                </SheetFooter>
-            </SheetContent>
+                    {drawer.mode === 'remove' && (
+                        <RevokeAccount
+                            account={drawer.account}
+                            onClose={onClose}
+                        />
+                    )}
+                    {drawer.mode === 'assign' && (
+                        <AssignAccount
+                            roles={roles.filter((role) => role.assignable)}
+                            onClose={onClose}
+                        />
+                    )}
+                    {(drawer.mode === 'edit' || drawer.mode === 'create') && (
+                        <AccountForm
+                            key={drawer.account?.id ?? 'new'}
+                            account={drawer.account}
+                            roles={roles.filter((role) => role.assignable)}
+                            onClose={onClose}
+                        />
+                    )}
+                </SheetContent>
+            )}
         </Sheet>
+    );
+}
+
+function Field({
+    label,
+    name,
+    error,
+    children,
+}: {
+    label: string;
+    name: string;
+    error?: string;
+    children: ReactNode;
+}) {
+    return (
+        <div className="space-y-1.5">
+            <Label htmlFor={name}>{label}</Label>
+            {children}
+            {error && (
+                <p role="alert" className="text-sm text-destructive">
+                    {error}
+                </p>
+            )}
+        </div>
+    );
+}
+
+function AssignAccount({
+    roles,
+    onClose,
+}: {
+    roles: RoleOption[];
+    onClose: () => void;
+}) {
+    const form = useForm({ email: '', role_id: String(roles[0]?.id ?? '') });
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.submit(assign(), { preserveScroll: true, onSuccess: onClose });
+    }
+
+    return (
+        <form onSubmit={submit} className="flex flex-1 flex-col">
+            <div className="space-y-4 p-5">
+                <Field
+                    name="assign-email"
+                    label="Verified email address"
+                    error={form.errors.email}
+                >
+                    <Input
+                        id="assign-email"
+                        type="email"
+                        required
+                        value={form.data.email}
+                        onChange={(event) =>
+                            form.setData('email', event.target.value)
+                        }
+                    />
+                </Field>
+                <Field
+                    name="assign-role"
+                    label="Role"
+                    error={form.errors.role_id}
+                >
+                    <select
+                        id="assign-role"
+                        className={selectClass}
+                        required
+                        value={form.data.role_id}
+                        onChange={(event) =>
+                            form.setData('role_id', event.target.value)
+                        }
+                    >
+                        {roles.map((role) => (
+                            <option key={role.id} value={role.id}>
+                                {role.name}
+                            </option>
+                        ))}
+                    </select>
+                </Field>
+            </div>
+            <SheetFooter className="mt-auto border-t p-5">
+                <Button type="button" variant="outline" onClick={onClose}>
+                    Cancel
+                </Button>
+                <Button type="submit" disabled={form.processing}>
+                    {form.processing ? 'Granting…' : 'Grant access'}
+                </Button>
+            </SheetFooter>
+        </form>
+    );
+}
+
+function AccountForm({
+    account,
+    roles,
+    onClose,
+}: {
+    account?: Account;
+    roles: RoleOption[];
+    onClose: () => void;
+}) {
+    const form = useForm({
+        name: account?.name ?? '',
+        email: account?.email ?? '',
+        phone: account?.phone ?? '',
+        role_id: String(account?.roleId ?? roles[0]?.id ?? ''),
+        status: account?.status ?? 'active',
+        timezone: account?.timezone ?? 'Asia/Dhaka',
+        locale: account?.locale ?? 'en',
+        password: '',
+        password_confirmation: '',
+    });
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.submit(account ? update(account.id) : store(), {
+            preserveScroll: true,
+            onSuccess: onClose,
+            onError: () => form.reset('password', 'password_confirmation'),
+        });
+    }
+
+    return (
+        <form onSubmit={submit} className="flex flex-1 flex-col">
+            <div className="space-y-4 p-5">
+                <Field name="name" label="Full name" error={form.errors.name}>
+                    <Input
+                        id="name"
+                        required
+                        value={form.data.name}
+                        onChange={(event) =>
+                            form.setData('name', event.target.value)
+                        }
+                    />
+                </Field>
+                <Field
+                    name="email"
+                    label="Email address"
+                    error={form.errors.email}
+                >
+                    <Input
+                        id="email"
+                        type="email"
+                        required
+                        value={form.data.email}
+                        onChange={(event) =>
+                            form.setData('email', event.target.value)
+                        }
+                    />
+                </Field>
+                <Field
+                    name="phone"
+                    label="Phone number"
+                    error={form.errors.phone}
+                >
+                    <Input
+                        id="phone"
+                        type="tel"
+                        value={form.data.phone}
+                        onChange={(event) =>
+                            form.setData('phone', event.target.value)
+                        }
+                    />
+                </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <Field name="role" label="Role" error={form.errors.role_id}>
+                        <select
+                            id="role"
+                            className={selectClass}
+                            required
+                            value={form.data.role_id}
+                            onChange={(event) =>
+                                form.setData('role_id', event.target.value)
+                            }
+                        >
+                            {roles.map((role) => (
+                                <option key={role.id} value={role.id}>
+                                    {role.name}
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field
+                        name="status"
+                        label="Status"
+                        error={form.errors.status}
+                    >
+                        <select
+                            id="status"
+                            className={selectClass}
+                            value={form.data.status}
+                            onChange={(event) =>
+                                form.setData(
+                                    'status',
+                                    event.target.value as Status,
+                                )
+                            }
+                        >
+                            {Object.entries(statusLabels).map(
+                                ([value, label]) => (
+                                    <option key={value} value={value}>
+                                        {label}
+                                    </option>
+                                ),
+                            )}
+                        </select>
+                    </Field>
+                    <Field
+                        name="timezone"
+                        label="Timezone"
+                        error={form.errors.timezone}
+                    >
+                        <Input
+                            id="timezone"
+                            required
+                            value={form.data.timezone}
+                            onChange={(event) =>
+                                form.setData('timezone', event.target.value)
+                            }
+                        />
+                    </Field>
+                    <Field
+                        name="locale"
+                        label="Language"
+                        error={form.errors.locale}
+                    >
+                        <select
+                            id="locale"
+                            className={selectClass}
+                            value={form.data.locale}
+                            onChange={(event) =>
+                                form.setData('locale', event.target.value)
+                            }
+                        >
+                            <option value="en">English</option>
+                            <option value="bn">Bangla</option>
+                        </select>
+                    </Field>
+                </div>
+                <fieldset className="grid gap-3 rounded-lg border p-3">
+                    <legend className="px-1 text-sm font-medium">
+                        {account
+                            ? 'Change password (optional)'
+                            : 'Initial password'}
+                    </legend>
+                    <Field
+                        name="password"
+                        label="Password (12+ characters)"
+                        error={form.errors.password}
+                    >
+                        <Input
+                            id="password"
+                            type="password"
+                            autoComplete="new-password"
+                            required={!account}
+                            minLength={12}
+                            maxLength={72}
+                            value={form.data.password}
+                            onChange={(event) =>
+                                form.setData('password', event.target.value)
+                            }
+                        />
+                    </Field>
+                    <Field
+                        name="password-confirmation"
+                        label="Confirm password"
+                    >
+                        <Input
+                            id="password-confirmation"
+                            type="password"
+                            autoComplete="new-password"
+                            required={!account || form.data.password.length > 0}
+                            value={form.data.password_confirmation}
+                            onChange={(event) =>
+                                form.setData(
+                                    'password_confirmation',
+                                    event.target.value,
+                                )
+                            }
+                        />
+                    </Field>
+                </fieldset>
+            </div>
+            <SheetFooter className="mt-auto border-t p-5">
+                <Button type="button" variant="outline" onClick={onClose}>
+                    Cancel
+                </Button>
+                <Button type="submit" disabled={form.processing}>
+                    {form.processing
+                        ? 'Saving…'
+                        : account
+                          ? 'Save changes'
+                          : 'Add administrator'}
+                </Button>
+            </SheetFooter>
+        </form>
+    );
+}
+
+function RevokeAccount({
+    account,
+    onClose,
+}: {
+    account: Account;
+    onClose: () => void;
+}) {
+    const form = useForm({});
+
+    return (
+        <div className="p-5">
+            <p className="mb-4 text-sm">
+                Revoke access for {account.name}? Their user account and
+                comments will be kept.
+            </p>
+            <div className="flex gap-2">
+                <Button variant="outline" onClick={onClose}>
+                    Cancel
+                </Button>
+                <Button
+                    variant="destructive"
+                    disabled={form.processing}
+                    onClick={() =>
+                        form.submit(destroy(account.id), {
+                            preserveScroll: true,
+                            onSuccess: onClose,
+                        })
+                    }
+                >
+                    {form.processing ? 'Revoking…' : 'Revoke access'}
+                </Button>
+            </div>
+        </div>
     );
 }

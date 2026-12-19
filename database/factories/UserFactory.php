@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\AdminRole;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -30,9 +31,6 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
-            'two_factor_secret' => null,
-            'two_factor_recovery_codes' => null,
-            'two_factor_confirmed_at' => null,
         ];
     }
 
@@ -46,10 +44,18 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function administrator(string $role = 'manager', string $status = 'active'): static
+    {
+        return $this->state(fn (): array => [
+            'admin_role_id' => AdminRole::query()->where('key', $role)->firstOrFail()->getKey(),
+            'admin_status' => $status,
+        ]);
+    }
+
     /**
-     * Indicate that the model has two-factor authentication configured.
+     * Model a user with a recorded enrollment from before the feature was retired.
      */
-    public function withTwoFactor(): static
+    public function withLegacyTwoFactorEnrollment(): static
     {
         return $this->state(fn (array $attributes) => [
             'two_factor_secret' => encrypt('secret'),

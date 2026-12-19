@@ -28,6 +28,11 @@ import type { BlogView } from '@/admin/components/blog/blog-management';
 import { websiteSettingsSections } from '@/admin/components/settings/website-settings';
 import type { WebsiteSettingsView } from '@/admin/components/settings/website-settings';
 import { AdminPageBreadcrumbContext } from '@/admin/components/ui/admin-page-header';
+import { AdminPageSkeleton } from '@/admin/components/ui/admin-loading';
+import {
+    AdminTableLoadingContext,
+    usePendingAdminVisit,
+} from '@/admin/hooks/use-admin-navigation';
 import { Button } from '@/shared/components/ui/button';
 import {
     Collapsible,
@@ -106,6 +111,16 @@ const menuButtonClass =
 
 export type WorkspaceView =
     (typeof navigation)[number]['items'][number]['view'];
+
+const sectionPermissions: Record<WorkspaceView, string[]> = {
+    Overview: [],
+    Users: ['users.view'],
+    'Admin access': ['admins.view', 'roles.view'],
+    Blog: ['blog.view'],
+    Settings: ['settings.view'],
+    'Login records': ['logs.login'],
+    'Admin audit logs': ['logs.audit'],
+};
 
 type Props = {
     view: WorkspaceView;
@@ -258,6 +273,20 @@ function WorkspaceSidebar({
 >) {
     const { isMobile, open, openMobile, setOpenMobile, toggleSidebar } =
         useSidebar();
+    const { auth } = usePage().props;
+    const permissions = auth.admin?.permissions ?? [];
+    const groups = navigation
+        .map((group) => ({
+            ...group,
+            items: group.items.filter(
+                ({ view }) =>
+                    view === 'Overview' ||
+                    sectionPermissions[view].some((permission) =>
+                        permissions.includes(permission),
+                    ),
+            ),
+        }))
+        .filter(({ items }) => items.length > 0);
     const expanded = isMobile ? openMobile : open;
     const toggleLabel = isMobile
         ? 'Close navigation'
@@ -298,7 +327,7 @@ function WorkspaceSidebar({
 
             <SidebarContent className="pt-3 pb-4 group-data-[collapsible=icon]:overflow-y-auto">
                 <nav aria-label="Admin navigation" className="space-y-3">
-                    {navigation.map((group) => (
+                    {groups.map((group) => (
                         <SidebarGroup key={group.label} className="px-3">
                             <SidebarGroupLabel className="px-3 text-[0.6875rem] font-semibold tracking-wide text-sidebar-foreground/80">
                                 {group.label}
@@ -311,7 +340,14 @@ function WorkspaceSidebar({
                                                 key={item.view}
                                                 label={item.view}
                                                 icon={item.icon}
-                                                items={adminAccessMenu}
+                                                items={adminAccessMenu.filter(
+                                                    ({ id }) =>
+                                                        permissions.includes(
+                                                            id === 'accounts'
+                                                                ? 'admins.view'
+                                                                : 'roles.view',
+                                                        ),
+                                                )}
                                                 active={view === item.view}
                                                 selectedView={adminAccessView}
                                                 onNavigate={
@@ -510,7 +546,10 @@ function WorkspaceToolbar({
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-52">
-                            <UserMenuContent user={auth.user} />
+                            <UserMenuContent
+                                user={auth.user}
+                                role={auth.admin?.role}
+                            />
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
@@ -533,6 +572,8 @@ export default function AdminLayout({
     children,
 }: Props) {
     const { sidebarOpen } = usePage().props;
+    const pending = usePendingAdminVisit();
+    const loadingPage = pending !== null && !pending.retainTable;
     const submenuLabels: Partial<Record<WorkspaceView, string>> = {
         Blog: blogMenu.find(({ id }) => id === blogView)?.label,
         'Admin access': adminAccessMenu.find(({ id }) => id === adminAccessView)
@@ -571,9 +612,22 @@ export default function AdminLayout({
                     pendingUsers={pendingUsers}
                     onReviewPending={onReviewPending}
                 />
-                <div className="w-full min-w-0 px-3 py-5 sm:px-4 sm:py-6 xl:px-5">
+                <p role="status" className="sr-only">
+                    {pending && 'Loading ' + pending.name}
+                </p>
+                <div
+                    aria-busy={pending !== null}
+                    className="w-full min-w-0 px-3 py-5 sm:px-4 sm:py-6 xl:px-5"
+                >
+                    {loadingPage && (
+                        <AdminPageSkeleton layout={pending.layout} />
+                    )}
                     <AdminPageBreadcrumbContext.Provider value={breadcrumb}>
-                        {children}
+                        <AdminTableLoadingContext.Provider
+                            value={pending?.retainTable ?? false}
+                        >
+                            <div hidden={loadingPage}>{children}</div>
+                        </AdminTableLoadingContext.Provider>
                     </AdminPageBreadcrumbContext.Provider>
                 </div>
             </SidebarInset>

@@ -1,4 +1,4 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Form, Head, Link, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
     ArrowRight,
@@ -63,6 +63,7 @@ function SiteBrand({ className }: { className?: string }) {
 }
 
 export default function AdminLogin() {
+    const { adminStatus } = usePage().props;
     const { updateAppearance } = useAppearance();
 
     return (
@@ -169,6 +170,14 @@ export default function AdminLogin() {
                             Use your assigned account to open the dashboard.
                         </p>
 
+                        {adminStatus && (
+                            <p
+                                role="status"
+                                className="mt-4 rounded-lg border border-teal-500/30 bg-teal-500/10 p-3 text-sm"
+                            >
+                                {adminStatus}
+                            </p>
+                        )}
                         <Form
                             {...store.form()}
                             resetOnError={['password']}
@@ -247,20 +256,14 @@ export default function AdminLogin() {
                                         />
                                     </div>
 
-                                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                                        <div className="flex items-center gap-2.5">
-                                            <Checkbox
-                                                id="remember"
-                                                name="remember"
-                                            />
-                                            <Label htmlFor="remember">
-                                                Keep me signed in
-                                            </Label>
-                                        </div>
-                                        <p className="text-xs text-[#526963] dark:text-[#adbfba]">
-                                            Need access? Contact your
-                                            administrator.
-                                        </p>
+                                    <div className="flex items-center gap-2.5">
+                                        <Checkbox
+                                            id="remember"
+                                            name="remember"
+                                        />
+                                        <Label htmlFor="remember">
+                                            Keep me signed in
+                                        </Label>
                                     </div>
 
                                     <Button

@@ -1,11 +1,15 @@
-import { Head } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 import {
     AdminAuditLogs,
     LoginRecords,
 } from '@/admin/components/logs/activity-logs';
+import type { AdminActivity } from '@/admin/components/logs/activity-logs';
 import AdminAccessPanel from '@/admin/components/access/admin-access-panel';
-import type { AdminAccessView } from '@/admin/components/access/admin-access-panel';
+import type {
+    AdminAccessProps,
+    AdminAccessView,
+} from '@/admin/components/access/admin-access-panel';
 import BlogManagement from '@/admin/components/blog/blog-management';
 import type { BlogView } from '@/admin/components/blog/blog-management';
 import WorkspaceOverview from '@/admin/components/overview/workspace-overview';
@@ -15,65 +19,101 @@ import WebsiteSettings from '@/admin/components/settings/website-settings';
 import type { WebsiteSettingsView } from '@/admin/components/settings/website-settings';
 import AdminLayout from '@/admin/layouts/admin-layout';
 import type { WorkspaceView } from '@/admin/layouts/admin-layout';
+import { dashboard, workspace } from '@/routes/admin';
+import { accounts, permissions } from '@/routes/admin/access';
 
-export default function Dashboard() {
-    const [view, setView] = useState<WorkspaceView>('Overview');
-    const [adminAccessView, setAdminAccessView] =
-        useState<AdminAccessView>('accounts');
-    const [blogView, setBlogView] = useState<BlogView>('posts');
-    const [settingsView, setSettingsView] =
-        useState<WebsiteSettingsView>('company');
+type Props = AdminAccessProps & {
+    workspaceView?: WorkspaceView;
+    workspaceSection?: AdminAccessView | BlogView | WebsiteSettingsView;
+    activity?: AdminActivity[];
+};
+
+export default function Dashboard({
+    workspaceView: view = 'Overview',
+    workspaceSection,
+    activity = [],
+    ...access
+}: Props) {
+    const { auth } = usePage().props;
+    const abilities = auth.admin?.permissions ?? [];
+    const adminAccessView =
+        view === 'Admin access'
+            ? (workspaceSection as AdminAccessView)
+            : 'accounts';
+    const blogView = view === 'Blog' ? (workspaceSection as BlogView) : 'posts';
+    const settingsView =
+        view === 'Settings'
+            ? (workspaceSection as WebsiteSettingsView)
+            : 'company';
     const [users, setUsers] = useState(previewUsers);
     const [reviewRequest, setReviewRequest] = useState(0);
     const nextAccountNumber = useRef(previewUsers.length + 1);
-    const pendingUsers = users.filter((user) => user.status === 'Pending');
+    const pendingUsers = abilities.includes('users.view')
+        ? users.filter((user) => user.status === 'Pending')
+        : [];
 
     function nextUserId() {
         const id = 'U-' + String(nextAccountNumber.current).padStart(3, '0');
         nextAccountNumber.current += 1;
-
         return id;
     }
 
     function navigate(nextView: WorkspaceView) {
-        if (nextView !== view) {
-            setReviewRequest(0);
-            setView(nextView);
-            window.scrollTo({ top: 0 });
-        }
+        setReviewRequest(0);
+        const destinations = {
+            Overview: dashboard(),
+            Users: workspace('users'),
+            'Admin access': abilities.includes('admins.view')
+                ? accounts()
+                : permissions(),
+            Blog: workspace('blog'),
+            Settings: workspace('settings'),
+            'Login records': workspace('login-records'),
+            'Admin audit logs': workspace('audit-logs'),
+        };
+        router.visit(destinations[nextView], { preserveState: true });
     }
 
     function reviewPending() {
-        setView('Users');
-        setReviewRequest((previous) => previous + 1);
-        window.scrollTo({ top: 0 });
+        router.visit(workspace('users'), {
+            preserveState: true,
+            onSuccess: () => setReviewRequest((previous) => previous + 1),
+        });
     }
 
-    function navigateBlog(nextView: BlogView) {
-        setBlogView(nextView);
-        if (view !== 'Blog') {
-            navigate('Blog');
-        } else if (blogView !== nextView) {
-            window.scrollTo({ top: 0 });
-        }
+    function navigateAdminAccess(section: AdminAccessView) {
+        router.visit(section === 'accounts' ? accounts() : permissions(), {
+            preserveState: true,
+        });
     }
 
-    function navigateAdminAccess(nextView: AdminAccessView) {
-        setAdminAccessView(nextView);
-        if (view !== 'Admin access') {
-            navigate('Admin access');
-        } else if (adminAccessView !== nextView) {
-            window.scrollTo({ top: 0 });
-        }
+    function navigateBlog(tab: BlogView) {
+        switchWorkspaceTab('blog', tab);
     }
 
-    function navigateSettings(nextView: WebsiteSettingsView) {
-        setSettingsView(nextView);
-        if (view !== 'Settings') {
-            navigate('Settings');
-        } else if (settingsView !== nextView) {
-            window.scrollTo({ top: 0 });
+    function navigateSettings(tab: WebsiteSettingsView) {
+        switchWorkspaceTab('settings', tab);
+    }
+
+    function switchWorkspaceTab(
+        section: 'blog' | 'settings',
+        tab: BlogView | WebsiteSettingsView,
+    ) {
+        const destination = workspace(section, { query: { tab } });
+        if (view !== (section === 'blog' ? 'Blog' : 'Settings')) {
+            router.visit(destination, { preserveState: true });
+            return;
         }
+
+        router.cancelAll();
+        if (workspaceSection === tab) return;
+
+        router.push({
+            url: destination.url,
+            props: (current) => ({ ...current, workspaceSection: tab }),
+            preserveState: true,
+            encryptHistory: true,
+        });
     }
 
     return (
@@ -89,7 +129,9 @@ export default function Dashboard() {
             pendingUsers={pendingUsers.length}
             onReviewPending={reviewPending}
         >
-            <Head title={`${view} · Admin`} />
+            <Head title={view + ' · Admin'}>
+                <meta name="robots" content="noindex" />
+            </Head>
             {view === 'Users' && (
                 <UsersPanel
                     key={reviewRequest}
@@ -103,20 +145,34 @@ export default function Dashboard() {
                 <WorkspaceOverview
                     totalUsers={users.length}
                     pendingUsers={pendingUsers}
-                    onViewPosts={() => navigateBlog('posts')}
-                    onReviewPending={reviewPending}
-                    onViewAudit={() => navigate('Admin audit logs')}
+                    onViewPosts={
+                        abilities.includes('blog.view')
+                            ? () => navigateBlog('posts')
+                            : undefined
+                    }
+                    onReviewPending={
+                        abilities.includes('users.view')
+                            ? reviewPending
+                            : undefined
+                    }
+                    onViewAudit={
+                        abilities.includes('logs.audit')
+                            ? () => navigate('Admin audit logs')
+                            : undefined
+                    }
                 />
             )}
             {view === 'Admin access' && (
-                <AdminAccessPanel view={adminAccessView} />
+                <AdminAccessPanel view={adminAccessView} {...access} />
             )}
             {view === 'Settings' && <WebsiteSettings view={settingsView} />}
             {view === 'Blog' && (
                 <BlogManagement view={blogView} onNavigate={navigateBlog} />
             )}
-            {view === 'Login records' && <LoginRecords />}
-            {view === 'Admin audit logs' && <AdminAuditLogs />}
+            {view === 'Login records' && <LoginRecords activity={activity} />}
+            {view === 'Admin audit logs' && (
+                <AdminAuditLogs activity={activity} />
+            )}
         </AdminLayout>
     );
 }

@@ -3,9 +3,14 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\AdminAccess;
+use App\Services\AdminSession;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -25,12 +30,40 @@ class FortifyServiceProvider extends ServiceProvider
     /**
      * Bootstrap any application services.
      */
-    public function boot(): void
+    public function boot(AdminSession $sessions): void
     {
-        Gate::define('access-admin-workspace', fn (User $user): bool => $user->hasVerifiedEmail());
+        Gate::define('access-admin-workspace', fn (User $user): bool => $user->canSignInToAdmin());
+        Gate::define('roles.manage', fn (User $user): bool => $user->canSignInToAdmin() && $user->adminRole?->isProtected());
+        foreach (array_keys(AdminAccess::permissions()) as $permission) {
+            Gate::define($permission, fn (User $user): bool => $user->canSignInToAdmin() && (
+                $user->adminRole->isProtected() || in_array($permission, $user->adminRole->permissions, true)
+            ));
+        }
 
         $this->configureLogin();
         $this->configureRateLimiting();
+
+        Event::listen(function (Login $event) use ($sessions): void {
+            $request = request();
+            if ($event->guard !== 'web' || ! $request->hasSession() || ! $event->user instanceof User || ! $event->user->canSignInToAdmin()) {
+                return;
+            }
+            if (! $request->routeIs('login.store') && ! Auth::guard('web')->viaRemember()) {
+                return;
+            }
+
+            $user = $event->user;
+            $request->session()->put(AdminSession::VERSION, $user->admin_session_version);
+            $user->admin_last_login_at = now();
+            $user->save();
+            $sessions->record($request, 'signed-in', $user);
+        });
+
+        Event::listen(function (Logout $event) use ($sessions): void {
+            if ($event->guard === 'web' && $event->user instanceof User && $event->user->admin_role_id !== null) {
+                $sessions->record(request(), 'signed-out', $event->user);
+            }
+        });
     }
 
     /**
@@ -43,7 +76,7 @@ class FortifyServiceProvider extends ServiceProvider
             $credentials = $request->only(Fortify::username(), 'password');
             $user = $provider->retrieveByCredentials($credentials);
 
-            if (! $user instanceof User || ! $user->hasVerifiedEmail() || $user->two_factor_confirmed_at !== null) {
+            if (! $user instanceof User || ! $user->canSignInToAdmin()) {
                 return null;
             }
 

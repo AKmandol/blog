@@ -25,7 +25,6 @@ import {
     SheetTitle,
 } from '@/shared/components/ui/sheet';
 import { cn } from '@/shared/lib/utils';
-import { auditEvents, loginRecords } from '@/admin/data/activity-log-preview';
 import type {
     AuditEvent,
     AuditSeverity,
@@ -47,6 +46,31 @@ const dateFormat = new Intl.DateTimeFormat('en', {
 });
 const badgeClass =
     'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs leading-none font-semibold whitespace-nowrap';
+
+export type AdminActivity = {
+    id: string;
+    time: string;
+    ip: string | null;
+    name: string;
+    email: string | null;
+    role: string | null;
+    event: string;
+    target: string | null;
+    userAgent: string | null;
+};
+
+const auditLabels: Record<string, string> = {
+    'signed-out': 'Signed out',
+    'admin-created': 'Created administrator',
+    'admin-assigned': 'Granted administrator access',
+    'admin-updated': 'Updated administrator',
+    'admin-revoked': 'Revoked administrator access',
+    'role-updated': 'Updated role permissions',
+    'password-reset': 'Reset administrator password',
+    'password-changed': 'Changed administrator password',
+    'two-factor-enabled': 'Enabled two-factor authentication',
+    'two-factor-disabled': 'Disabled two-factor authentication',
+};
 
 export function EventTime({ time }: { time: string }) {
     return (
@@ -135,14 +159,47 @@ const loginColumns: LogColumn<LoginRecord>[] = [
     },
 ];
 
-export function LoginRecords() {
+export function LoginRecords({ activity }: { activity: AdminActivity[] }) {
+    const loginRecords: LoginRecord[] = activity.map((entry) => ({
+        id: entry.id,
+        time: entry.time,
+        ip: entry.ip ?? 'Unavailable',
+        account: {
+            name: entry.name,
+            email: entry.email ?? '',
+            role: entry.role ?? 'Administrator',
+            type: 'Administrator',
+        },
+        area: 'Admin',
+        device: entry.userAgent?.slice(0, 96) || 'Unknown client',
+        deviceType: /Mobile|Android/i.test(entry.userAgent ?? '')
+            ? 'Mobile'
+            : 'Desktop',
+        location: 'Unavailable',
+    }));
     return (
         <div className="space-y-5 sm:space-y-6">
-            <AdminPageHeader title="Login records" icon={LogIn} />
+            <AdminPageHeader
+                title="Login records"
+                icon={LogIn}
+                preview={false}
+            />
             <ActivityLogTable
                 label="Login records"
                 recordLabel="login record"
                 entries={loginRecords}
+                csv={{
+                    filename: 'admin-login-records.csv',
+                    headers: ['Name', 'Email', 'Role', 'Time', 'Client', 'IP'],
+                    cells: (entry) => [
+                        entry.account.name,
+                        entry.account.email,
+                        entry.account.role,
+                        entry.time,
+                        entry.device,
+                        entry.ip,
+                    ],
+                }}
                 columns={loginColumns}
                 searchPlaceholder="Search name, email, device, location, or IP"
                 searchableValues={({
@@ -192,28 +249,49 @@ function SeverityBadge({ severity }: { severity: AuditSeverity }) {
     );
 }
 
-const auditStats: AdminMetric[] = [
-    {
-        label: 'Audit events',
-        count: auditEvents.length,
-        icon: ShieldCheck,
-        tone: 'teal',
-    },
-    ...(
-        [
-            { label: 'Informational', icon: Info, tone: 'green' },
-            { label: 'Warning', icon: TriangleAlert, tone: 'amber' },
-            { label: 'Critical', icon: CircleAlert, tone: 'red' },
-        ] as const
-    ).map(({ label, icon, tone }) => ({
-        label,
-        icon,
-        tone,
-        count: auditEvents.filter((event) => event.severity === label).length,
-    })),
-];
+function auditMetrics(auditEvents: AuditEvent[]): AdminMetric[] {
+    return [
+        {
+            label: 'Audit events',
+            count: auditEvents.length,
+            icon: ShieldCheck,
+            tone: 'teal',
+        },
+        ...(
+            [
+                { label: 'Informational', icon: Info, tone: 'green' },
+                { label: 'Warning', icon: TriangleAlert, tone: 'amber' },
+                { label: 'Critical', icon: CircleAlert, tone: 'red' },
+            ] as const
+        ).map(({ label, icon, tone }) => ({
+            label,
+            icon,
+            tone,
+            count: auditEvents.filter((event) => event.severity === label)
+                .length,
+        })),
+    ];
+}
 
-export function AdminAuditLogs() {
+export function AdminAuditLogs({ activity }: { activity: AdminActivity[] }) {
+    const auditEvents: AuditEvent[] = activity.map((entry) => ({
+        id: entry.id,
+        time: entry.time,
+        ip: entry.ip ?? 'Unavailable',
+        actor: entry.name,
+        action: auditLabels[entry.event] ?? entry.event,
+        target: entry.target ?? entry.email ?? '—',
+        scope: 'Admin workspace',
+        category: 'Access',
+        severity: [
+            'admin-revoked',
+            'role-updated',
+            'two-factor-disabled',
+        ].includes(entry.event)
+            ? 'Warning'
+            : 'Informational',
+        description: auditLabels[entry.event] ?? entry.event,
+    }));
     const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
     const detailsTrigger = useRef<HTMLButtonElement>(null);
 
@@ -299,12 +377,35 @@ export function AdminAuditLogs() {
 
     return (
         <div className="space-y-5 sm:space-y-6">
-            <AdminPageHeader title="Admin audit logs" icon={History} />
-            <AdminMetrics items={auditStats} />
+            <AdminPageHeader
+                title="Admin audit logs"
+                icon={History}
+                preview={false}
+            />
+            <AdminMetrics items={auditMetrics(auditEvents)} />
             <ActivityLogTable
                 label="Admin audit logs"
                 recordLabel="audit event"
                 entries={auditEvents}
+                csv={{
+                    filename: 'admin-audit-logs.csv',
+                    headers: [
+                        'Actor',
+                        'Action',
+                        'Target',
+                        'Severity',
+                        'Time',
+                        'IP',
+                    ],
+                    cells: (entry) => [
+                        entry.actor,
+                        entry.action,
+                        entry.target,
+                        entry.severity,
+                        entry.time,
+                        entry.ip,
+                    ],
+                }}
                 columns={columns}
                 searchPlaceholder="Search actor, action, target, or IP"
                 searchableValues={({ actor, action, target, ip }) => [

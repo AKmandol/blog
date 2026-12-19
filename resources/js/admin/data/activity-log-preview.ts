@@ -28,7 +28,7 @@ const accounts = {
 type EventFields = { id: string; time: string; ip: string };
 
 export type LoginRecord = EventFields & {
-    account: (typeof accounts)[keyof typeof accounts];
+    account: { name: string; email: string; role: string; type: string };
     area: 'Admin' | 'Public blog';
     device: string;
     deviceType: 'Desktop' | 'Mobile';

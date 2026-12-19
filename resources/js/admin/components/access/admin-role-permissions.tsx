@@ -1,304 +1,161 @@
-import {
-    BookOpen,
-    Check,
-    KeyRound,
-    LayoutGrid,
-    LockKeyhole,
-    Minus,
-    Plus,
-    Settings,
-    ShieldCheck,
-    Users,
-} from 'lucide-react';
+import { useForm } from '@inertiajs/react';
+import { LockKeyhole, Save, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { Button } from '@/shared/components/ui/button';
-import { Checkbox } from '@/shared/components/ui/checkbox';
 import { Label } from '@/shared/components/ui/label';
-import { cn } from '@/shared/lib/utils';
-import { adminRoles } from './admin-accounts';
-import type { AdminRole } from './admin-accounts';
-import { primaryButton } from '@/admin/components/users/user-drawer';
+import { updatePermissions } from '@/routes/admin/access';
 
-const permissionGroups = [
-    {
-        title: 'Dashboard',
-        description: 'Workspace overview and activity.',
-        icon: LayoutGrid,
-        permissions: ['View dashboard'],
-    },
-    {
-        title: 'User management',
-        description: 'Reader accounts and account status.',
-        icon: Users,
-        permissions: [
-            'View users',
-            'Create users',
-            'Edit users',
-            'Change user status',
-            'Remove users',
-        ],
-    },
-    {
-        title: 'Admin access',
-        description: 'Administrator accounts and role policy.',
-        icon: KeyRound,
-        permissions: [
-            'View administrators',
-            'Invite administrators',
-            'Edit administrators',
-            'Remove administrators',
-            'View role permissions',
-            'Edit role permissions',
-        ],
-    },
-    {
-        title: 'Blog',
-        description: 'Articles, categories, and discussion.',
-        icon: BookOpen,
-        permissions: [
-            'View articles',
-            'Create articles',
-            'Edit articles',
-            'Publish articles',
-            'Manage categories',
-            'Moderate comments',
-        ],
-    },
-    {
-        title: 'Settings',
-        description: 'Site configuration and metadata.',
-        icon: Settings,
-        permissions: [
-            'View site settings',
-            'Update site settings',
-            'Edit site metadata',
-        ],
-    },
-];
-
-const allPermissions = permissionGroups.flatMap((group) => group.permissions);
-const defaultPermissions: Record<AdminRole, string[]> = {
-    'Super Admin': allPermissions,
-    Admin: allPermissions.filter(
-        (permission) => permission !== 'Edit role permissions',
-    ),
-    Manager: [
-        'View dashboard',
-        'View users',
-        'View articles',
-        'Create articles',
-        'Edit articles',
-        'Moderate comments',
-    ],
+export type Role = {
+    id: number;
+    name: string;
+    permissions: string[];
+    editable: boolean;
 };
+export type PermissionGroups = Record<string, Record<string, string>>;
 
-export default function AdminRolePermissions() {
-    const [role, setRole] = useState<AdminRole>('Admin');
-    const [permissionsByRole, setPermissionsByRole] =
-        useState(defaultPermissions);
-    const selectedPermissions = permissionsByRole[role];
-    const hasFullAccess = selectedPermissions.length === allPermissions.length;
-    const isProtected = role === 'Super Admin';
+export default function AdminRolePermissions({
+    roles,
+    groups,
+}: {
+    roles: Role[];
+    groups: PermissionGroups;
+}) {
+    const [selectedId, setSelectedId] = useState(
+        roles.find((role) => role.editable)?.id ?? roles[0]?.id,
+    );
+    const selected = roles.find((role) => role.id === selectedId) ?? roles[0];
 
-    function updatePermissions(permissions: string[], checked: boolean) {
-        setPermissionsByRole((previous) => ({
-            ...previous,
-            [role]: checked
-                ? [...new Set([...previous[role], ...permissions])]
-                : previous[role].filter(
-                      (permission) => !permissions.includes(permission),
-                  ),
-        }));
-    }
+    if (!selected) return null;
 
     return (
         <div className="space-y-4">
-            <section
-                aria-labelledby="role-policy-heading"
-                className="admin-panel space-y-4 p-4 sm:p-5"
-            >
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div className="space-y-1">
-                        <h2
-                            id="role-policy-heading"
-                            className="text-lg font-semibold tracking-tight"
-                        >
-                            Configure access by role
-                        </h2>
-                        <p className="max-w-xl text-sm text-muted-foreground">
-                            Each administrator inherits the permissions assigned
-                            to their role.
-                        </p>
-                    </div>
-                    <div className="w-full space-y-2 sm:w-52">
-                        <Label htmlFor="admin-policy-role">Select role</Label>
-                        <select
-                            id="admin-policy-role"
-                            className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                            value={role}
-                            onChange={(event) =>
-                                setRole(event.target.value as AdminRole)
-                            }
-                        >
-                            {adminRoles.map((option) => (
-                                <option key={option}>{option}</option>
-                            ))}
-                        </select>
-                    </div>
+            <section className="admin-panel flex flex-wrap items-end justify-between gap-4 p-4">
+                <div>
+                    <h2 className="flex items-center gap-2 font-semibold">
+                        <ShieldCheck className="size-4 text-primary" /> Access
+                        by role
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        Permission changes apply to every administrator assigned
+                        to the role.
+                    </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-200/70 bg-teal-50/70 p-3 dark:border-teal-900 dark:bg-teal-950/30">
-                    <div className="flex items-center gap-3">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300">
-                            {isProtected ? (
-                                <LockKeyhole className="size-4" />
-                            ) : (
-                                <ShieldCheck className="size-4" />
-                            )}
-                        </span>
-                        <div>
-                            <h3 className="text-sm font-semibold">
-                                {isProtected
-                                    ? 'Protected role'
-                                    : `${role} access`}
-                            </h3>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                                {isProtected
-                                    ? 'Super Admin has all permissions.'
-                                    : 'Toggle all permissions or select them individually.'}
-                            </p>
-                        </div>
-                    </div>
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={isProtected}
-                        aria-pressed={hasFullAccess}
-                        onClick={() =>
-                            updatePermissions(allPermissions, !hasFullAccess)
+                <div className="grid gap-1.5">
+                    <Label htmlFor="permission-role">Role</Label>
+                    <select
+                        id="permission-role"
+                        value={selected.id}
+                        onChange={(event) =>
+                            setSelectedId(Number(event.target.value))
                         }
-                        className={cn(
-                            hasFullAccess &&
-                                'border-teal-200 bg-teal-100 text-teal-950 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-100',
-                        )}
+                        className="h-9 min-w-40 rounded-md border border-input bg-background px-3 text-sm"
                     >
-                        {hasFullAccess && <Check />}
-                        {isProtected
-                            ? 'Full access'
-                            : hasFullAccess
-                              ? 'Full access on'
-                              : 'Enable full access'}
-                    </Button>
+                        {roles.map((role) => (
+                            <option key={role.id} value={role.id}>
+                                {role.name}
+                            </option>
+                        ))}
+                    </select>
                 </div>
             </section>
-
-            <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
-                {permissionGroups.map(
-                    ({ title, description, icon: Icon, permissions }) => {
-                        const selectionCount = permissions.filter(
-                            (permission) =>
-                                selectedPermissions.includes(permission),
-                        ).length;
-                        const allSelected =
-                            selectionCount === permissions.length;
-                        const SelectionIcon = allSelected
-                            ? Check
-                            : selectionCount > 0
-                              ? Minus
-                              : Plus;
-
-                        return (
-                            <section
-                                key={title}
-                                aria-label={`${title} permissions`}
-                                className="admin-panel flex min-w-0 flex-col overflow-hidden"
-                            >
-                                <div className="flex items-start gap-3 border-b bg-muted/30 p-4">
-                                    <Icon className="mt-0.5 size-4 shrink-0 text-teal-700 dark:text-teal-300" />
-                                    <div className="min-w-0 flex-1">
-                                        <h3 className="text-sm font-semibold">
-                                            {title}
-                                        </h3>
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                            {description}
-                                        </p>
-                                    </div>
-                                    <Button
-                                        variant="outline"
-                                        size="icon"
-                                        className={cn(
-                                            'size-7 rounded-full',
-                                            allSelected &&
-                                                'border-teal-200 bg-teal-100 text-teal-900 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-100',
-                                        )}
-                                        aria-label={`Toggle all ${title.toLowerCase()} permissions`}
-                                        aria-pressed={
-                                            allSelected
-                                                ? true
-                                                : selectionCount > 0
-                                                  ? 'mixed'
-                                                  : false
-                                        }
-                                        disabled={isProtected}
-                                        onClick={() =>
-                                            updatePermissions(
-                                                permissions,
-                                                !allSelected,
-                                            )
-                                        }
-                                    >
-                                        <SelectionIcon className="size-3.5" />
-                                    </Button>
-                                </div>
-                                <ul className="flex-1 divide-y divide-border/65">
-                                    {permissions.map((permission) => (
-                                        <li key={permission}>
-                                            <label className="flex min-h-10 items-center justify-between gap-4 px-4 py-2 text-sm hover:bg-muted/35">
-                                                {permission}
-                                                <Checkbox
-                                                    aria-label={permission}
-                                                    checked={selectedPermissions.includes(
-                                                        permission,
-                                                    )}
-                                                    disabled={isProtected}
-                                                    onCheckedChange={(
-                                                        checked,
-                                                    ) =>
-                                                        updatePermissions(
-                                                            [permission],
-                                                            checked === true,
-                                                        )
-                                                    }
-                                                    className="data-[state=checked]:border-teal-700 data-[state=checked]:bg-teal-700 data-[state=checked]:text-white dark:data-[state=checked]:border-teal-400 dark:data-[state=checked]:bg-teal-400 dark:data-[state=checked]:text-teal-950"
-                                                />
-                                            </label>
-                                        </li>
-                                    ))}
-                                </ul>
-                                <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-                                    {selectionCount} of {permissions.length}{' '}
-                                    enabled
-                                </p>
-                            </section>
-                        );
-                    },
-                )}
-            </div>
-
-            <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 shadow-lg sm:px-4">
-                <p className="text-sm text-muted-foreground" role="status">
-                    <strong className="font-semibold text-foreground">
-                        {selectedPermissions.length} of {allPermissions.length}
-                    </strong>{' '}
-                    permissions selected for{' '}
-                    <strong className="font-semibold text-teal-800 dark:text-teal-300">
-                        {role}
-                    </strong>
-                    .
-                </p>
-                <Button className={primaryButton} disabled>
-                    Save permissions
-                </Button>
-            </div>
+            <PermissionForm key={selected.id} role={selected} groups={groups} />
         </div>
+    );
+}
+
+function PermissionForm({
+    role,
+    groups,
+}: {
+    role: Role;
+    groups: PermissionGroups;
+}) {
+    const form = useForm({ permissions: role.permissions });
+    const selected = new Set(form.data.permissions);
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.submit(updatePermissions(role.id), { preserveScroll: true });
+    }
+
+    return (
+        <form onSubmit={submit} className="space-y-4">
+            {!role.editable && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <LockKeyhole className="size-4" /> {role.name} permissions
+                    are read-only for this session.
+                </p>
+            )}
+            <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+                {Object.entries(groups).map(([group, permissions]) => (
+                    <fieldset
+                        key={group}
+                        className="admin-panel min-w-0 p-4"
+                        disabled={!role.editable || form.processing}
+                    >
+                        <legend className="px-2 font-semibold">{group}</legend>
+                        <div className="divide-y">
+                            {Object.entries(permissions).map(
+                                ([permission, label]) => (
+                                    <label
+                                        key={permission}
+                                        className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                    >
+                                        {label}
+                                        <input
+                                            className="size-4 accent-primary"
+                                            type="checkbox"
+                                            checked={selected.has(permission)}
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    'permissions',
+                                                    event.target.checked
+                                                        ? [
+                                                              ...form.data
+                                                                  .permissions,
+                                                              permission,
+                                                          ]
+                                                        : form.data.permissions.filter(
+                                                              (value) =>
+                                                                  value !==
+                                                                  permission,
+                                                          ),
+                                                )
+                                            }
+                                        />
+                                    </label>
+                                ),
+                            )}
+                        </div>
+                    </fieldset>
+                ))}
+            </div>
+            {role.editable && (
+                <div className="admin-panel sticky bottom-2 flex flex-wrap items-center justify-between gap-2 p-4">
+                    <div>
+                        <p className="text-sm text-muted-foreground">
+                            {selected.size} permissions selected
+                        </p>
+                        {Object.values(form.errors).map((error) => (
+                            <p
+                                key={error}
+                                role="alert"
+                                className="text-sm text-destructive"
+                            >
+                                {error}
+                            </p>
+                        ))}
+                    </div>
+                    <Button
+                        type="submit"
+                        disabled={!form.isDirty || form.processing}
+                    >
+                        <Save />{' '}
+                        {form.processing ? 'Saving…' : 'Save permissions'}
+                    </Button>
+                </div>
+            )}
+        </form>
     );
 }

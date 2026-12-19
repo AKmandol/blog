@@ -32,7 +32,7 @@ test('reader account preview accepts no login submissions', function () {
 });
 
 test('signed-in users bypass the admin sign-in screen', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->administrator()->create();
 
     $response = $this->actingAs($user)->get(route('login'));
 
@@ -40,7 +40,7 @@ test('signed-in users bypass the admin sign-in screen', function () {
 });
 
 test('failed sign-in returns to the admin form with the email error', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->administrator()->create();
 
     $response = $this->from(route('login'))->post('/admin-login', [
         'email' => $user->email,
@@ -52,7 +52,7 @@ test('failed sign-in returns to the admin form with the email error', function (
 });
 
 test('users can authenticate using the login screen', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->administrator()->create();
 
     $response = $this->post(route('login.store'), [
         'email' => $user->email,
@@ -63,19 +63,19 @@ test('users can authenticate using the login screen', function () {
     $response->assertRedirect(route('admin.dashboard'));
 });
 
-test('accounts enrolled in two factor cannot fall back to password only', function () {
-    $user = User::factory()->withTwoFactor()->create();
+test('an administrator with a legacy two-factor enrollment can still sign in', function () {
+    $user = User::factory()->administrator()->withLegacyTwoFactorEnrollment()->create();
 
     $this->from(route('login'))->post(route('login.store'), [
         'email' => $user->email,
         'password' => 'password',
-    ])->assertRedirect(route('login'))->assertSessionHasErrors('email');
+    ])->assertRedirect(route('admin.dashboard'));
 
-    $this->assertGuest();
+    $this->assertAuthenticatedAs($user);
 });
 
 test('unverified accounts cannot sign in through the admin form', function () {
-    $user = User::factory()->unverified()->create();
+    $user = User::factory()->administrator()->unverified()->create();
 
     $this->from(route('login'))->post(route('login.store'), [
         'email' => $user->email,
@@ -86,7 +86,7 @@ test('unverified accounts cannot sign in through the admin form', function () {
 });
 
 test('users can not authenticate with invalid password', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->administrator()->create();
 
     $this->post(route('login.store'), [
         'email' => $user->email,
@@ -97,7 +97,7 @@ test('users can not authenticate with invalid password', function () {
 });
 
 test('users can logout', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->administrator()->create();
 
     $response = $this->actingAs($user)->post(route('logout'));
 
@@ -107,7 +107,7 @@ test('users can logout', function () {
 });
 
 test('users are rate limited', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->administrator()->create();
 
     RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
 

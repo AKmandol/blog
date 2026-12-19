@@ -26,9 +26,9 @@ import { cn } from '@/shared/lib/utils';
 type Props = {
     totalUsers: number;
     pendingUsers: PreviewUser[];
-    onViewPosts: () => void;
-    onReviewPending: () => void;
-    onViewAudit: () => void;
+    onViewPosts?: () => void;
+    onReviewPending?: () => void;
+    onViewAudit?: () => void;
 };
 
 const published = previewPosts.filter(
@@ -61,9 +61,11 @@ export default function WorkspaceOverview({
                 title="Overview"
                 icon={LayoutGrid}
                 actions={
-                    <Button onClick={onViewPosts}>
-                        <BookOpen /> Manage posts
-                    </Button>
+                    onViewPosts && (
+                        <Button onClick={onViewPosts}>
+                            <BookOpen /> Manage posts
+                        </Button>
+                    )
                 }
             />
 
@@ -158,6 +160,7 @@ export default function WorkspaceOverview({
                                 variant="outline"
                                 size="sm"
                                 onClick={onViewAudit}
+                                disabled={!onViewAudit}
                             >
                                 View audit logs <ArrowUpRight />
                             </Button>

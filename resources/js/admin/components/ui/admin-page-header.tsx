@@ -16,9 +16,15 @@ type Props = {
     title: string;
     icon: LucideIcon;
     actions?: ReactNode;
+    preview?: boolean;
 };
 
-export default function AdminPageHeader({ title, icon: Icon, actions }: Props) {
+export default function AdminPageHeader({
+    title,
+    icon: Icon,
+    actions,
+    preview = true,
+}: Props) {
     const breadcrumb = useContext(AdminPageBreadcrumbContext);
 
     return (
@@ -57,10 +63,12 @@ export default function AdminPageHeader({ title, icon: Icon, actions }: Props) {
                 </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-md border bg-card px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                    <FlaskConical aria-hidden="true" className="size-3.5" />
-                    Design preview
-                </span>
+                {preview && (
+                    <span className="inline-flex items-center gap-1.5 rounded-md border bg-card px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                        <FlaskConical aria-hidden="true" className="size-3.5" />
+                        Design preview
+                    </span>
+                )}
                 {actions}
             </div>
         </header>

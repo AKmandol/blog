@@ -16,7 +16,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
-        $middleware->redirectUsersTo(fn (): string => route('admin.dashboard'));
+        $middleware->redirectUsersTo(fn (Request $request): string => route(
+            $request->user()?->can('access-admin-workspace') ? 'admin.dashboard' : 'home',
+        ));
 
         $middleware->web(append: [
             HandleAppearance::class,
